@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Amazon Delivery DApp (Frontend)</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width:1000px; margin:20px auto; line-height:1.5; }
+    h1,h2 { color:#1a73e8; }
+    input[type="text"], input[type="password"], input[type="number"] {
+      width: 320px; padding:6px; margin:6px 0; border:1px solid #ccc; border-radius:4px;
+    }
+    button { padding:8px 12px; margin:6px 4px; border-radius:6px; cursor:pointer; }
+    pre { background:#f7f7f7; padding:10px; border-radius:6px; overflow:auto; }
+    table { border-collapse: collapse; width:100%; margin-top:10px; }
+    th,td { text-align:left; padding:8px; border-bottom:1px solid #ddd; }
+    .section { padding:12px; border:1px solid #eee; border-radius:8px; margin-bottom:14px; }
+    .muted { color:#666; font-size:0.9em; }
+  </style>
+</head>
+<body>
+  <h1>Amazon Delivery DApp</h1>
+
+  <div class="section">
+    <button id="connectBtn">🔗 Connect Wallet</button>
+    <span class="muted">Connected wallet:</span> <strong id="walletAddress">Not connected</strong>
+  </div>
+
+  <div class="section">
+    <h2>Amazon (owner) Actions</h2>
+    <div>
+      <input type="text" id="partnerAddr" placeholder="Delivery Partner address (0x...)" />
+      <button id="registerPartnerBtn">➕ Register Delivery Partner</button>
+    </div>
+    <div>
+      <input type="text" id="customerAddr" placeholder="Customer address (0x...)" />
+      <button id="registerCustomerBtn">👤 Register Customer</button>
+    </div>
+    <div class="muted">Tip: Use the wallet that deployed the contract to act as Amazon (deployer).</div>
+  </div>
+
+  <div class="section">
+    <h2>Customer Actions</h2>
+    <div>
+      <input type="text" id="guardSectionAddr" placeholder="Guard Section wallet address (0x...)" />
+      <button id="approveGuardBtn">✅ Approve Guard Section</button>
+    </div>
+    <div class="muted">Customer must be registered by Amazon first.</div>
+  </div>
+
+  <div class="section">
+    <h2>Delivery Partner Actions</h2>
+    <div>
+      <input type="text" id="prodId" placeholder="Product ID (string)" /><br>
+      <input type="text" id="prodDesc" placeholder="Description" /><br>
+      <input type="text" id="prodCustomer" placeholder="Customer address (0x...)" /><br>
+      <button id="recordDeliveryBtn">📦 Record Delivery</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Guard Section Actions</h2>
+    <div>
+      <input type="text" id="g_productId" placeholder="Product ID (string)" /><br>
+      <input type="text" id="g_receivedItemId" placeholder="Received Item ID (guard input)" /><br>
+      <input type="text" id="g_guardName" placeholder="Guard name (string)" /><br>
+      <button id="confirmReceivedBtn">✅ Confirm Received</button>
+    </div>
+    <div class="muted">This action must be performed by the <strong>guardSection wallet</strong>.</div>
+  </div>
+
+  <div class="section">
+    <h2>View Confirmed Deliveries</h2>
+    <button id="fetchDeliveriesBtn">📄 Get All Confirmed Deliveries</button>
+    <div id="deliveriesContainer"></div>
+  </div>
+
+  <!-- ethers.js -->
+  <script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
+  <script>
+    const contractAddress = "0x88a0085BD32fF883250CF9B79b361acCc3d27769"; // Replace with your contract address
+    const abi = [
+			{
+				"inputs": [],
+				"stateMutability": "nonpayable",
+				"type": "constructor"
+			},
+			{
+				"anonymous": false,
+				"inputs": [
+					{
+						"indexed": false,
+						"internalType": "address",
+						"name": "customer",
+						"type": "address"
+					}
+				],
+				"name": "CustomerRegistered",
+				"type": "event"
+			},
+			{
+				"anonymous": false,
+				"inputs": [
+					{
+						"indexed": false,
+						"internalType": "string",
+						"name": "productId",
+						"type": "string"
+					},
+					{
+						"indexed": false,
+						"internalType": "string",
+						"name": "receivedItemId",
+						"type": "string"
+					},
+					{
+						"indexed": false,
+						"internalType": "string",
+						"name": "guardName",
+						"type": "string"
+					},
+					{
+						"indexed": false,
+						"internalType": "uint256",
+						"name": "timestamp",
+						"type": "uint256"
+					},
+					{
+						"indexed": false,
+						"internalType": "address",
+						"name": "deliveryPartner",
+						"type": "address"
+					},
+					{
+						"indexed": false,
+						"internalType": "address",
+						"name": "customer",
+						"type": "address"
+					}
+				],
+				"name": "DeliveryConfirmed",
+				"type": "event"
+			},
+			{
+				"anonymous": false,
+				"inputs": [
+					{
+						"indexed": false,
+						"internalType": "address",
+						"name": "partner",
+						"type": "address"
+					}
+				],
+				"name": "DeliveryPartnerRegistered",
+				"type": "event"
+			},
+			{
+				"anonymous": false,
+				"inputs": [
+					{
+						"indexed": false,
+						"internalType": "string",
+						"name": "productId",
+						"type": "string"
+					},
+					{
+						"indexed": false,
+						"internalType": "string",
+						"name": "description",
+						"type": "string"
+					},
+					{
+						"indexed": false,
+						"internalType": "address",
+						"name": "deliveryPartner",
+						"type": "address"
+					},
+					{
+						"indexed": false,
+						"internalType": "address",
+						"name": "customer",
+						"type": "address"
+					}
+				],
+				"name": "DeliveryRecorded",
+				"type": "event"
+			},
+			{
+				"anonymous": false,
+				"inputs": [
+					{
+						"indexed": false,
+						"internalType": "address",
+						"name": "customer",
+						"type": "address"
+					},
+					{
+						"indexed": false,
+						"internalType": "address",
+						"name": "guardSection",
+						"type": "address"
+					}
+				],
+				"name": "GuardSectionApproved",
+				"type": "event"
+			},
+			{
+				"inputs": [
+					{
+						"internalType": "uint256",
+						"name": "",
+						"type": "uint256"
+					}
+				],
+				"name": "allDeliveries",
+				"outputs": [
+					{
+						"internalType": "string",
+						"name": "productId",
+						"type": "string"
+					},
+					{
+						"internalType": "string",
+						"name": "description",
+						"type": "string"
+					},
+					{
+						"internalType": "address",
+						"name": "deliveryPartner",
+						"type": "address"
+					},
+					{
+						"internalType": "address",
+						"name": "customer",
+						"type": "address"
+					},
+					{
+						"internalType": "uint256",
+						"name": "timestamp",
+						"type": "uint256"
+					}
+				],
+				"stateMutability": "view",
+				"type": "function"
+			},
+			{
+				"inputs": [
+					{
+						"internalType": "uint256",
+						"name": "",
+						"type": "uint256"
+					}
+				],
+				"name": "allReceivedDeliveries",
+				"outputs": [
+					{
+						"internalType": "string",
+						"name": "productId",
+						"type": "string"
+					},
+					{
+						"internalType": "string",
+						"name": "receivedItemId",
+						"type": "string"
+					},
+					{
+						"internalType": "string",
+						"name": "guardName",
+						"type": "string"
+					},
+					{
+						"internalType": "uint256",
+						"name": "timestamp",
+						"type": "uint256"
+					},
+					{
+						"internalType": "address",
+						"name": "customer",
+						"type": "address"
+					},
+					{
+						"internalType": "address",
+						"name": "deliveryPartner",
+						"type": "address"
+					},
+					{
+						"internalType": "address",
+						"name": "receivedBy",
+						"type": "address"
+					}
+				],
+				"stateMutability": "view",
+				"type": "function"
+			},
+			{
+				"inputs": [],
+				"name": "amazon",
+				"outputs": [
+					{
+						"internalType": "address",
+						"name": "",
+						"type": "address"
+					}
+				],
+				"stateMutability": "view",
+				"type": "function"
+			},
+			{
+				"inputs": [
+					{
+						"internalType": "address",
+						"name": "_guardSection",
+						"type": "address"
+					}
+				],
+				"name": "approveGuardSection",
+				"outputs": [],
+				"stateMutability": "nonpayable",
+				"type": "function"
+			},
+			{
+				"inputs": [
+					{
+						"internalType": "string",
+						"name": "productId",
+						"type": "string"
+					},
+					{
+						"internalType": "string",
+						"name": "receivedItemId",
+						"type": "string"
+					},
+					{
+						"internalType": "string",
+						"name": "guardName",
+						"type": "string"
+					}
+				],
+				"name": "confirmReceived",
+				"outputs": [],
+				"stateMutability": "nonpayable",
+				"type": "function"
+			},
+			{
+				"inputs": [
+					{
+						"internalType": "address",
+						"name": "",
+						"type": "address"
+					}
+				],
+				"name": "customers",
+				"outputs": [
+					{
+						"internalType": "bool",
+						"name": "",
+						"type": "bool"
+					}
+				],
+				"stateMutability": "view",
+				"type": "function"
+			},
+			{
+				"inputs": [
+					{
+						"internalType": "address",
+						"name": "",
+						"type": "address"
+					}
+				],
+				"name": "deliveryPartners",
+				"outputs": [
+					{
+						"internalType": "bool",
+						"name": "",
+						"type": "bool"
+					}
+				],
+				"stateMutability": "view",
+				"type": "function"
+			},
+			{
+				"inputs": [],
+				"name": "getAllConfirmedDeliveries",
+				"outputs": [
+					{
+						"components": [
+							{
+								"internalType": "string",
+								"name": "productId",
+								"type": "string"
+							},
+							{
+								"internalType": "string",
+								"name": "receivedItemId",
+								"type": "string"
+							},
+							{
+								"internalType": "string",
+								"name": "guardName",
+								"type": "string"
+							},
+							{
+								"internalType": "uint256",
+								"name": "timestamp",
+								"type": "uint256"
+							},
+							{
+								"internalType": "address",
+								"name": "customer",
+								"type": "address"
+							},
+							{
+								"internalType": "address",
+								"name": "deliveryPartner",
+								"type": "address"
+							},
+							{
+								"internalType": "address",
+								"name": "receivedBy",
+								"type": "address"
+							}
+						],
+						"internalType": "struct AmazonDeliverySystem.ReceivedDelivery[]",
+						"name": "",
+						"type": "tuple[]"
+					}
+				],
+				"stateMutability": "view",
+				"type": "function"
+			},
+			{
+				"inputs": [],
+				"name": "guardSection",
+				"outputs": [
+					{
+						"internalType": "address",
+						"name": "",
+						"type": "address"
+					}
+				],
+				"stateMutability": "view",
+				"type": "function"
+			},
+			{
+				"inputs": [
+					{
+						"internalType": "string",
+						"name": "productId",
+						"type": "string"
+					},
+					{
+						"internalType": "string",
+						"name": "description",
+						"type": "string"
+					},
+					{
+						"internalType": "address",
+						"name": "customer",
+						"type": "address"
+					}
+				],
+				"name": "recordDelivery",
+				"outputs": [],
+				"stateMutability": "nonpayable",
+				"type": "function"
+			},
+			{
+				"inputs": [
+					{
+						"internalType": "address",
+						"name": "customer",
+						"type": "address"
+					}
+				],
+				"name": "registerCustomer",
+				"outputs": [],
+				"stateMutability": "nonpayable",
+				"type": "function"
+			},
+			{
+				"inputs": [
+					{
+						"internalType": "address",
+						"name": "partner",
+						"type": "address"
+					}
+				],
+				"name": "registerDeliveryPartner",
+				"outputs": [],
+				"stateMutability": "nonpayable",
+				"type": "function"
+			}
+		];
+
+    let provider, signer, contract, userAddress;
+
+    async function connectWallet() {
+      if (!window.ethereum) return alert("MetaMask (or injected provider) required");
+      try {
+        const accounts = await ethereum.request({ method: "eth_requestAccounts" });
+        userAddress = accounts[0];
+        provider = new ethers.providers.Web3Provider(window.ethereum);
+        signer = provider.getSigner();
+        contract = new ethers.Contract(contractAddress, abi, signer);
+        document.getElementById("walletAddress").innerText = userAddress;
+        document.getElementById("connectBtn").innerText = "🔌 Connected";
+        console.log("Connected:", userAddress);
+      } catch (err) {
+        console.error(err);
+        alert("Wallet connection failed: " + err.message);
+      }
+    }
+
+    // ---------- Functions ----------
+    async function registerPartner() {
+      const addr = document.getElementById("partnerAddr").value.trim();
+      if (!addr) return alert("Enter partner address");
+      try {
+        const tx = await contract.registerDeliveryPartner(addr);
+        await tx.wait();
+        alert("Partner registered ✅");
+      } catch (e) { console.error(e); alert("Error: " + (e.error?.message || e.message)); }
+    }
+
+    async function registerCustomer() {
+      const addr = document.getElementById("customerAddr").value.trim();
+      if (!addr) return alert("Enter customer address");
+      try {
+        const tx = await contract.registerCustomer(addr);
+        await tx.wait();
+        alert("Customer registered ✅");
+      } catch (e) { console.error(e); alert("Error: " + (e.error?.message || e.message)); }
+    }
+
+    async function approveGuardSection() {
+      const g = document.getElementById("guardSectionAddr").value.trim();
+      if (!g) return alert("Enter guard section address");
+      try {
+        const tx = await contract.approveGuardSection(g);
+        await tx.wait();
+        alert("Guard section approved ✅");
+      } catch (e) { console.error(e); alert("Error: " + (e.error?.message || e.message)); }
+    }
+
+    async function recordDelivery() {
+      const pid = document.getElementById("prodId").value.trim();
+      const desc = document.getElementById("prodDesc").value.trim();
+      const cust = document.getElementById("prodCustomer").value.trim();
+      if (!pid || !desc || !cust) return alert("Enter productId, description and customer address");
+      try {
+        const tx = await contract.recordDelivery(pid, desc, cust);
+        await tx.wait();
+        alert("Delivery recorded ✅");
+      } catch (e) { console.error(e); alert("Error: " + (e.error?.message || e.message)); }
+    }
+
+    async function confirmReceived() {
+      const pid = document.getElementById("g_productId").value.trim();
+      const itemId = document.getElementById("g_receivedItemId").value.trim();
+      const name = document.getElementById("g_guardName").value.trim();
+      if (!pid || !itemId || !name) return alert("Enter productId, receivedItemId and guardName");
+      try {
+        const tx = await contract.confirmReceived(pid, itemId, name);
+        await tx.wait();
+        alert("Receipt confirmed ✅");
+      } catch (e) { console.error(e); alert("Error: " + (e.error?.message || e.message)); }
+    }
+
+    function formatTimestamp(ts) {
+      if (!ts) return "";
+      return new Date(ts * 1000).toLocaleString();
+    }
+
+    async function fetchAllConfirmed() {
+      try {
+        const list = await contract.getAllConfirmedDeliveries();
+        renderDeliveries(list);
+      } catch (e) {
+        console.error(e);
+        alert("Error fetching deliveries: " + (e.error?.message || e.message));
+      }
+    }
+
+    function renderDeliveries(list) {
+      const container = document.getElementById("deliveriesContainer");
+      if (!list || list.length === 0) {
+        container.innerHTML = "<div class='muted'>No confirmed deliveries found.</div>";
+        return;
+      }
+      let html = "<table><thead><tr><th>#</th><th>Product ID</th><th>Received Item ID</th><th>Guard Name</th><th>Timestamp</th><th>Customer</th><th>Delivery Partner</th><th>Received By</th></tr></thead><tbody>";
+      list.forEach((r,i) => {
+        html += `<tr>
+          <td>${i+1}</td>
+          <td>${r.productId}</td>
+          <td>${r.receivedItemId}</td>
+          <td>${r.guardName}</td>
+          <td>${formatTimestamp(Number(r.timestamp))}</td>
+          <td>${r.customer}</td>
+          <td>${r.deliveryPartner}</td>
+          <td>${r.receivedBy}</td>
+        </tr>`;
+      });
+      html += "</tbody></table>";
+      container.innerHTML = html;
+    }
+
+    // ---------- Event Listeners ----------
+    document.getElementById("connectBtn").addEventListener("click", connectWallet);
+    document.getElementById("registerPartnerBtn").addEventListener("click", registerPartner);
+    document.getElementById("registerCustomerBtn").addEventListener("click", registerCustomer);
+    document.getElementById("approveGuardBtn").addEventListener("click", approveGuardSection);
+    document.getElementById("recordDeliveryBtn").addEventListener("click", recordDelivery);
+    document.getElementById("confirmReceivedBtn").addEventListener("click", confirmReceived);
+    document.getElementById("fetchDeliveriesBtn").addEventListener("click", fetchAllConfirmed);
+
+    if (window.ethereum) {
+      ethereum.on('accountsChanged', () => location.reload());
+    }
+  </script>
+</body>
+</html>
